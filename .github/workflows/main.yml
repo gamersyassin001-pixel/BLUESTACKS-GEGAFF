@@ -4,21 +4,28 @@ name: Build iOS IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check runner architecture
+        run: |
+          uname -m
+          sw_vers
 
       - name: Extract project ZIP
         run: |
           set -e
           ZIP_FILE="BLUESTACKS-GEGAFF-Full-Project.zip"
           test -f "$ZIP_FILE"
+
           mkdir extracted
           unzip -q "$ZIP_FILE" -d extracted
 
@@ -29,14 +36,17 @@ jobs:
           cp -R "$PROJECT_DIR"/. .
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
 
       - name: Build iOS app
         run: |
           set -e
+
           xcodebuild \
             -project BLUESTACKS-GEGAFF.xcodeproj \
             -scheme BLUESTACKS-GEGAFF \
@@ -46,19 +56,26 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            GENERATE_INFOPLIST_FILE=YES \
             build
 
-      - name: Package IPA
+      - name: Package unsigned IPA
         run: |
           set -e
+
           APP="build/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
+
           test -d "$APP"
+
           mkdir -p Payload
           cp -R "$APP" Payload/
+
           zip -qr BLUESTACKS-GEGAFF-unsigned.ipa Payload
 
-      - name: Upload IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: BLUESTACKS-GEGAFF-unsigned-IPA
           path: BLUESTACKS-GEGAFF-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
