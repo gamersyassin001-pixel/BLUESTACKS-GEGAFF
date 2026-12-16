@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build BLUESTACKS-GEGAFF - macOS Intel
-    runs-on: macos-15-intel
+    name: Build BLUESTACKS-GEGAFF - macOS ARM64
+    runs-on: macos-26
     timeout-minutes: 60
 
     steps:
@@ -33,9 +33,18 @@ jobs:
       - name: Install XcodeGen
         run: |
           set -e
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
+
+          git clone --depth 1 --branch 2.49.1 \
+            https://github.com/yonaskolb/XcodeGen.git \
+            "$RUNNER_TEMP/XcodeGen"
+
+          cd "$RUNNER_TEMP/XcodeGen"
+
+          swift build -c release
+
+          sudo mkdir -p /usr/local/bin
+          sudo cp .build/release/xcodegen /usr/local/bin/xcodegen
+
           xcodegen --version
 
       - name: Extract project ZIP
@@ -47,7 +56,7 @@ jobs:
             -print -quit)"
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "::error::Project ZIP not found"
+            echo "::error::BLUESTACKS-GEGAFF-Full-Project.zip not found"
             exit 1
           fi
 
@@ -67,6 +76,7 @@ jobs:
       - name: Generate Xcode project
         run: |
           set -e
+
           cd "$PROJECT_DIR"
 
           xcodegen generate
@@ -80,9 +90,9 @@ jobs:
             -project BLUESTACKS-GEGAFF.xcodeproj
 
       - name: Build iOS application
-        id: build
         run: |
           set -o pipefail
+
           cd "$PROJECT_DIR"
 
           xcodebuild \
@@ -98,16 +108,18 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=com.bs.mobile \
             build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
 
-      - name: Show build errors
+      - name: Show compiler errors
         if: failure()
         run: |
           if [ -f "$RUNNER_TEMP/xcodebuild.log" ]; then
-            echo "========== XCODE ERRORS =========="
-            grep -n -B 5 -A 8 'error:' \
+            echo "========== SWIFT ERRORS =========="
+
+            grep -n -B 5 -A 10 'error:' \
               "$RUNNER_TEMP/xcodebuild.log" || true
 
             echo "========== BUILD FAILURES =========="
-            grep -n -B 3 -A 5 'failed\|failures' \
+
+            grep -n -B 3 -A 5 'failures' \
               "$RUNNER_TEMP/xcodebuild.log" || true
           fi
 
@@ -118,7 +130,7 @@ jobs:
           APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
 
           if [ ! -d "$APP_PATH" ]; then
-            echo "::error::Application .app was not found"
+            echo "::error::BLUESTACKS-GEGAFF.app not found"
             exit 1
           fi
 
@@ -132,7 +144,7 @@ jobs:
             "$GITHUB_WORKSPACE/BLUESTACKS-GEGAFF-unsigned.ipa" \
             Payload
 
-      - name: Upload unsigned IPA
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: BLUESTACKS-GEGAFF-unsigned-IPA
