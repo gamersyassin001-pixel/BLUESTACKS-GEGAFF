@@ -1,5 +1,5 @@
 
-name: Build iOS IPA
+name: Build BLUESTACKS-GEGAFF IPA
 
 on:
   workflow_dispatch:
@@ -10,18 +10,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: bluestacks-gegaff-build
-  cancel-in-progress: false
-
 jobs:
   build:
-    name: Build BLUESTACKS-GEGAFF - macOS ARM64
+    name: Build and Export IPA
     runs-on: macos-26
     timeout-minutes: 60
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v5
 
       - name: Check Xcode
@@ -33,68 +29,42 @@ jobs:
       - name: Install XcodeGen
         run: |
           set -e
-
           git clone --depth 1 --branch 2.49.1 \
             https://github.com/yonaskolb/XcodeGen.git \
             "$RUNNER_TEMP/XcodeGen"
-
           cd "$RUNNER_TEMP/XcodeGen"
-
           swift build -c release
-
-          sudo mkdir -p /usr/local/bin
-          sudo cp .build/release/xcodegen /usr/local/bin/xcodegen
-
+          sudo install -m 755 .build/release/xcodegen /usr/local/bin/xcodegen
           xcodegen --version
 
-      - name: Extract project ZIP
+      - name: Extract project
         run: |
           set -e
-
-          ZIP_FILE="$(find "$GITHUB_WORKSPACE" -maxdepth 3 \
-            -name 'BLUESTACKS-GEGAFF-Full-Project.zip' \
-            -print -quit)"
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "::error::BLUESTACKS-GEGAFF-Full-Project.zip not found"
+          ZIP="$(find . -maxdepth 3 -name 'BLUESTACKS-GEGAFF-Full-Project.zip' -print -quit)"
+          if [ -z "$ZIP" ]; then
+            echo "::error::Project ZIP not found"
             exit 1
           fi
-
           mkdir -p "$RUNNER_TEMP/project"
-          unzip -o "$ZIP_FILE" -d "$RUNNER_TEMP/project"
-
-          PROJECT_YML="$(find "$RUNNER_TEMP/project" \
-            -name project.yml -print -quit)"
-
-          if [ -z "$PROJECT_YML" ]; then
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/project"
+          YAML="$(find "$RUNNER_TEMP/project" -name project.yml -print -quit)"
+          if [ -z "$YAML" ]; then
             echo "::error::project.yml not found"
             exit 1
           fi
-
-          echo "PROJECT_DIR=$(dirname "$PROJECT_YML")" >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$(dirname "$YAML")" >> "$GITHUB_ENV"
 
       - name: Generate Xcode project
         run: |
           set -e
-
           cd "$PROJECT_DIR"
-
           xcodegen generate
+          xcodebuild -list -project BLUESTACKS-GEGAFF.xcodeproj
 
-          if [ ! -d "BLUESTACKS-GEGAFF.xcodeproj" ]; then
-            echo "::error::Xcode project was not generated"
-            exit 1
-          fi
-
-          xcodebuild -list \
-            -project BLUESTACKS-GEGAFF.xcodeproj
-
-      - name: Build iOS application
+      - name: Build iOS app
         run: |
           set -o pipefail
-
           cd "$PROJECT_DIR"
-
           xcodebuild \
             -project BLUESTACKS-GEGAFF.xcodeproj \
             -scheme BLUESTACKS-GEGAFF \
@@ -106,48 +76,32 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             GENERATE_INFOPLIST_FILE=YES \
             PRODUCT_BUNDLE_IDENTIFIER=com.bs.mobile \
-            build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
+            build 2>&1 | tee "$RUNNER_TEMP/build.log"
 
-      - name: Show compiler errors
-        if: failure()
-        run: |
-          if [ -f "$RUNNER_TEMP/xcodebuild.log" ]; then
-            echo "========== SWIFT ERRORS =========="
-
-            grep -n -B 5 -A 10 'error:' \
-              "$RUNNER_TEMP/xcodebuild.log" || true
-
-            echo "========== BUILD FAILURES =========="
-
-            grep -n -B 3 -A 5 'failures' \
-              "$RUNNER_TEMP/xcodebuild.log" || true
-          fi
-
-      - name: Package unsigned IPA
+      - name: Package IPA
         run: |
           set -e
-
-          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
-
-          if [ ! -d "$APP_PATH" ]; then
-            echo "::error::BLUESTACKS-GEGAFF.app not found"
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Built app not found"
             exit 1
           fi
-
           mkdir -p "$RUNNER_TEMP/IPA/Payload"
-
-          cp -R "$APP_PATH" "$RUNNER_TEMP/IPA/Payload/"
-
+          cp -R "$APP" "$RUNNER_TEMP/IPA/Payload/"
           cd "$RUNNER_TEMP/IPA"
+          /usr/bin/zip -qr "$GITHUB_WORKSPACE/BLUESTACKS-GEGAFF.ipa" Payload
 
-          /usr/bin/zip -r \
-            "$GITHUB_WORKSPACE/BLUESTACKS-GEGAFF-unsigned.ipa" \
-            Payload
-
-      - name: Upload IPA artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: BLUESTACKS-GEGAFF-unsigned-IPA
-          path: BLUESTACKS-GEGAFF-unsigned.ipa
+          name: BLUESTACKS-GEGAFF-IPA
+          path: BLUESTACKS-GEGAFF.ipa
           if-no-files-found: error
           retention-days: 7
+
+      - name: Print compiler errors
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/build.log" ]; then
+            grep -n -B 5 -A 10 'error:' "$RUNNER_TEMP/build.log" || true
+          fi
