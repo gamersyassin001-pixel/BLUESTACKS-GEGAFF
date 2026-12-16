@@ -7,45 +7,70 @@ on:
     branches:
       - main
 
+concurrency:
+  group: bluestacks-gegaff-build
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Build BLUESTACKS-GEGAFF
     runs-on: macos-15
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check runner architecture
+      - name: Check macOS architecture
         run: |
+          echo "Architecture:"
           uname -m
+          echo "macOS:"
           sw_vers
+          test "$(uname -m)" = "arm64"
 
       - name: Extract project ZIP
         run: |
           set -e
-          ZIP_FILE="BLUESTACKS-GEGAFF-Full-Project.zip"
-          test -f "$ZIP_FILE"
 
-          mkdir extracted
+          ZIP_FILE="BLUESTACKS-GEGAFF-Full-Project.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found!"
+            exit 1
+          fi
+
+          mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
           PROJECT_YML=$(find extracted -name project.yml -print -quit)
-          test -n "$PROJECT_YML"
+
+          if [ -z "$PROJECT_YML" ]; then
+            echo "ERROR: project.yml not found!"
+            exit 1
+          fi
 
           PROJECT_DIR=$(dirname "$PROJECT_YML")
-          cp -R "$PROJECT_DIR"/. .
+
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project extracted successfully."
+          ls -la "$PROJECT_DIR"
 
       - name: Install XcodeGen
         run: |
           brew install xcodegen
+          xcodegen --version
 
       - name: Generate Xcode project
         run: |
+          cd "$PROJECT_DIR"
           xcodegen generate
 
-      - name: Build iOS app
+      - name: Build iOS application
         run: |
           set -e
+          cd "$PROJECT_DIR"
 
           xcodebuild \
             -project BLUESTACKS-GEGAFF.xcodeproj \
@@ -59,18 +84,27 @@ jobs:
             GENERATE_INFOPLIST_FILE=YES \
             build
 
-      - name: Package unsigned IPA
+      - name: Create unsigned IPA
         run: |
           set -e
+          cd "$PROJECT_DIR"
 
           APP="build/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
 
-          test -d "$APP"
+          if [ ! -d "$APP" ]; then
+            echo "ERROR: Application not found!"
+            exit 1
+          fi
 
-          mkdir -p Payload
-          cp -R "$APP" Payload/
+          mkdir -p "$GITHUB_WORKSPACE/Payload"
+
+          cp -R "$APP" "$GITHUB_WORKSPACE/Payload/"
+
+          cd "$GITHUB_WORKSPACE"
 
           zip -qr BLUESTACKS-GEGAFF-unsigned.ipa Payload
+
+          ls -lh BLUESTACKS-GEGAFF-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
