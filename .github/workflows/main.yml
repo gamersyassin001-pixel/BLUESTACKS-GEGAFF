@@ -21,40 +21,29 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check macOS architecture
+      - name: Check macOS
         run: |
-          echo "Architecture:"
           uname -m
-          echo "macOS:"
           sw_vers
-          test "$(uname -m)" = "arm64"
+          xcodebuild -version
 
       - name: Extract project ZIP
         run: |
           set -e
 
           ZIP_FILE="BLUESTACKS-GEGAFF-Full-Project.zip"
-
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
-            exit 1
-          fi
+          test -f "$ZIP_FILE"
 
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
           PROJECT_YML=$(find extracted -name project.yml -print -quit)
-
-          if [ -z "$PROJECT_YML" ]; then
-            echo "ERROR: project.yml not found!"
-            exit 1
-          fi
+          test -n "$PROJECT_YML"
 
           PROJECT_DIR=$(dirname "$PROJECT_YML")
-
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project extracted successfully."
+          echo "Project extracted successfully"
           ls -la "$PROJECT_DIR"
 
       - name: Install XcodeGen
@@ -91,22 +80,17 @@ jobs:
 
           APP="build/DerivedData/Build/Products/Release-iphoneos/BLUESTACKS-GEGAFF.app"
 
-          if [ ! -d "$APP" ]; then
-            echo "ERROR: Application not found!"
-            exit 1
-          fi
+          test -d "$APP"
 
           mkdir -p "$GITHUB_WORKSPACE/Payload"
-
           cp -R "$APP" "$GITHUB_WORKSPACE/Payload/"
 
           cd "$GITHUB_WORKSPACE"
-
           zip -qr BLUESTACKS-GEGAFF-unsigned.ipa Payload
 
           ls -lh BLUESTACKS-GEGAFF-unsigned.ipa
 
-      - name: Upload IPA artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: BLUESTACKS-GEGAFF-unsigned-IPA
